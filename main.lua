@@ -1,4 +1,4 @@
--- 开源来自 WasKKalWe 蛙QwQ
+-- 开源来自 WasKKalWe 蛙QwQ (优化防卡顿版)
 local WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"))()
 
 local Window = WindUI:CreateWindow({
@@ -12,26 +12,17 @@ local Workspace = game:GetService("Workspace")
 local CurrentCamera = Workspace.CurrentCamera
 local LocalPlayer = Players.LocalPlayer
 
-local HitboxTab = Window:Tab({ Title = "碰撞箱扩大", Icon = "box" })
-local GunTab = Window:Tab({ Title = "枪械设置", Icon = "crosshair" })
+local HitboxTab = Window:Tab({ Title = "碰撞箱", Icon = "box" })
+local GunTab = Window:Tab({ Title = "自瞄", Icon = "crosshair" })
 local EspTab = Window:Tab({ Title = "透视", Icon = "eye" })
 
+-- ================= 碰撞箱功能 =================
 local HitboxEnabled = false
 local NoCollision = false
 local PlayerData = {}
 local HitboxSize = 21
 local HitboxTransparency = 0.6
-local TeamMode = "FFA"
 local HitboxParts = { "UpperTorso", "Head", "HumanoidRootPart" }
-
-local WarningLabel = Instance.new("TextLabel", LocalPlayer.PlayerGui)
-WarningLabel.Size = UDim2.new(0, 200, 0, 50)
-WarningLabel.TextSize = 16
-WarningLabel.Position = UDim2.new(0.5, -150, 0, 0)
-WarningLabel.Text = "警告：可能出现碰撞问题"
-WarningLabel.TextColor3 = Color3.new(1, 0, 0)
-WarningLabel.BackgroundTransparency = 1
-WarningLabel.Visible = false
 
 local function SavePartState(player, part)
     if not PlayerData[player] then PlayerData[player] = {} end
@@ -57,19 +48,9 @@ local function RestorePartState(player)
     end
 end
 
-local function FindPartByName(player, name)
-    if not player.Character then return nil end
-    for _, child in ipairs(player.Character:GetChildren()) do
-        if child:IsA("BasePart") and child.Name:lower():match(name:lower()) then
-            return child
-        end
-    end
-    return nil
-end
-
 local function ApplyHitbox(player)
     for _, partName in ipairs(HitboxParts) do
-        local part = player.Character and (player.Character:FindFirstChild(partName) or FindPartByName(player, partName))
+        local part = player.Character and player.Character:FindFirstChild(partName)
         if part and part:IsA("BasePart") then
             SavePartState(player, part)
             part.CanCollide = not NoCollision
@@ -79,184 +60,157 @@ local function ApplyHitbox(player)
     end
 end
 
-local function IsEnemy(player)
-    if TeamMode == "FFA" or TeamMode == "Everyone" then return true end
-    return player.Team ~= LocalPlayer.Team
-end
-
-local function UpdateHitboxes()
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
-            if IsEnemy(player) then ApplyHitbox(player) else RestorePartState(player) end
-        end
-    end
-end
-
-local function HitboxLoop()
-    task.wait(0.1)
-    if HitboxEnabled then UpdateHitboxes() end
-end
-
-local function OnPlayerAdded(player)
-    player.CharacterAdded:Connect(HitboxLoop)
-    player.CharacterRemoving:Connect(function()
-        RestorePartState(player)
-        PlayerData[player] = nil
-    end)
-end
-
-local function CleanupPlayers()
-    for player, _ in pairs(PlayerData) do
-        if not player.Parent or not player.Character or not player.Character:IsDescendantOf(game) then
-            RestorePartState(player)
-            PlayerData[player] = nil
-        end
-    end
-end
-
-Players.PlayerAdded:Connect(OnPlayerAdded)
-for _, player in ipairs(Players:GetPlayers()) do OnPlayerAdded(player) end
-
-HitboxTab:Button({ Title = "点击此处启动Hitbox功能", Callback = function()
-    coroutine.wrap(function()
-        while true do
-            if HitboxEnabled then
-                UpdateHitboxes()
-                CleanupPlayers()
-            end
-            task.wait(0.1)
-        end
-    end)()
-end })
-
-HitboxTab:Toggle({ Title = "开启Hitbox", Description = "开启/关闭Hitbox功能", Value = false, Callback = function(value)
+HitboxTab:Toggle({ Title = "开启Hitbox", Value = false, Callback = function(value)
     HitboxEnabled = value
     if not value then
         for _, player in ipairs(Players:GetPlayers()) do RestorePartState(player) end
         PlayerData = {}
-    else
-        UpdateHitboxes()
     end
 end })
 
-HitboxTab:Slider({ Title = "Hitbox大小", Value = 21, Min = 1, Max = 25, Callback = function(value)
-    HitboxSize = value
-    if HitboxEnabled then UpdateHitboxes() end
-end })
+HitboxTab:Slider({ Title = "Hitbox大小", Value = 21, Min = 1, Max = 25, Callback = function(value) HitboxSize = value end })
+HitboxTab:Slider({ Title = "Hitbox透明度", Value = 0.6, Min = 0, Max = 1, Callback = function(value) HitboxTransparency = value end })
+HitboxTab:Toggle({ Title = "无碰撞模式", Value = false, Callback = function(value) NoCollision = value end })
 
-HitboxTab:Slider({ Title = "Hitbox透明度", Value = 0.6, Min = 0, Max = 1, Callback = function(value)
-    HitboxTransparency = value
-    if HitboxEnabled then UpdateHitboxes() end
-end })
+-- ================= 自瞄功能 =================
+local AutoAttack = false
+local function GetClosestPlayer()
+    local closest = nil
+    local minDistance = math.huge
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+            local distance = (LocalPlayer.Character.HumanoidRootPart.Position - player.Character.HumanoidRootPart.Position).Magnitude
+            if distance < minDistance and player.Character.Humanoid.Health > 0 then
+                minDistance = distance
+                closest = player
+            end
+        end
+    end
+    return closest
+end
 
-HitboxTab:Dropdown({ Title = "队伍检测", Values = { "FFA", "队伍模式", "所有人" }, Multi = false, Default = "FFA", Callback = function(value)
-    TeamMode = value
-    if HitboxEnabled then UpdateHitboxes() end
-end })
+GunTab:Toggle({ Title = "自动锁敌", Value = false, Callback = function(value) AutoAttack = value end })
 
-HitboxTab:Toggle({ Title = "无碰撞模式", Description = "关闭碰撞检测", Value = false, Callback = function(value)
-    NoCollision = value
-    if HitboxEnabled then UpdateHitboxes() end
-end })
-
+-- ================= 透视功能 (优化版) =================
 local EspEnabled = false
-local ShowBox = false
-local ShowHealth = false
-local ShowName = false
-local ShowDistance = false
-local ShowLine = false
-local TeamCheck = false
+local ShowBox = true
+local ShowName = true
+local ShowHealth = true
+local EspObjects = {} -- 存放所有玩家的画图对象
 
 local function CreateEsp(player)
-    local box = Drawing.new("Square")
-    box.Visible = false
-    box.Color = Color3.new(1, 1, 1)
-    box.Thickness = 1
-    box.Filled = false
+    if player == LocalPlayer then return end
+    local Box = Drawing.new("Square")
+    Box.Visible = false
+    Box.Color = Color3.fromRGB(255, 255, 255)
+    Box.Thickness = 1
+    Box.Filled = false
 
-    local healthText = Drawing.new("Text")
-    healthText.Visible = false
-    healthText.Color = Color3.new(0, 1, 0)
-    healthText.Size = 16
+    local Name = Drawing.new("Text")
+    Name.Visible = false
+    Name.Color = Color3.fromRGB(255, 255, 255)
+    Name.Size = 16
+    Name.Center = true
+    Name.Outline = true
 
-    local nameText = Drawing.new("Text")
-    nameText.Visible = false
-    nameText.Color = Color3.new(1, 1, 1)
-    nameText.Size = 16
+    local Health = Drawing.new("Text")
+    Health.Visible = false
+    Health.Color = Color3.fromRGB(0, 255, 0)
+    Health.Size = 14
+    Health.Center = true
+    Health.Outline = true
 
-    local distanceText = Drawing.new("Text")
-    distanceText.Visible = false
-    distanceText.Color = Color3.new(1, 1, 0)
-    distanceText.Size = 16
-
-    local line = Drawing.new("Line")
-    line.Visible = false
-    line.Color = Color3.new(1, 0, 0)
-    line.Thickness = 1
-
-    RunService.RenderStepped:Connect(function()
-        if not EspEnabled or not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") or not player.Character:FindFirstChild("Humanoid") or player == LocalPlayer then
-            box.Visible = false; healthText.Visible = false; nameText.Visible = false; distanceText.Visible = false; line.Visible = false
-            return
-        end
-        if TeamCheck and player.Team == LocalPlayer.Team then
-            box.Visible = false; healthText.Visible = false; nameText.Visible = false; distanceText.Visible = false; line.Visible = false
-            return
-        end
-
-        local character = player.Character
-        local rootPart = character:FindFirstChild("HumanoidRootPart")
-        local humanoid = character:FindFirstChild("Humanoid")
-
-        if rootPart and humanoid and humanoid.Health > 0 then
-            local pos, onScreen = CurrentCamera:WorldToViewportPoint(rootPart.Position)
-            local topPos = CurrentCamera:WorldToViewportPoint(rootPart.Position + Vector3.new(0, 3, 0))
-            local bottomPos = CurrentCamera:WorldToViewportPoint(rootPart.Position - Vector3.new(0, 3, 0))
-
-            if ShowBox and onScreen then
-                box.Size = Vector2.new(1000 / pos.Z, topPos.Y - bottomPos.Y)
-                box.Position = Vector2.new(pos.X - box.Size.X / 2, pos.Y - box.Size.Y / 2)
-                box.Visible = true
-            else box.Visible = false end
-
-            if ShowHealth and onScreen then
-                healthText.Position = Vector2.new(pos.X, pos.Y - box.Size.Y / 2 - 20)
-                healthText.Text = "血量: " .. math.floor(humanoid.Health)
-                healthText.Visible = true
-            else healthText.Visible = false end
-
-            if ShowName and onScreen then
-                nameText.Position = Vector2.new(pos.X, pos.Y - box.Size.Y / 2 - 40)
-                nameText.Text = "名字: " .. player.Name
-                nameText.Visible = true
-            else nameText.Visible = false end
-
-            if ShowDistance and onScreen then
-                local distance = (LocalPlayer.Character.HumanoidRootPart.Position - rootPart.Position).Magnitude
-                distanceText.Position = Vector2.new(pos.X, pos.Y + box.Size.Y / 2 + 20)
-                distanceText.Text = "距离: " .. math.floor(distance) .. " ㎝"
-                distanceText.Visible = true
-            else distanceText.Visible = false end
-
-            if ShowLine then
-                line.From = Vector2.new(CurrentCamera.ViewportSize.X / 2, CurrentCamera.ViewportSize.Y)
-                line.To = Vector2.new(pos.X, pos.Y)
-                line.Visible = onScreen
-            else line.Visible = false end
-        else
-            box.Visible = false; healthText.Visible = false; nameText.Visible = false; distanceText.Visible = false; line.Visible = false
-        end
-    end)
+    EspObjects[player] = {Box = Box, Name = Name, Health = Health}
 end
 
-for _, player in ipairs(Players:GetPlayers()) do
-    if player ~= LocalPlayer then CreateEsp(player) end
+local function RemoveEsp(player)
+    if EspObjects[player] then
+        for _, obj in pairs(EspObjects[player]) do
+            obj:Remove()
+        end
+        EspObjects[player] = nil
+    end
 end
-Players.PlayerAdded:Connect(function(player) if player ~= LocalPlayer then CreateEsp(player) end end)
 
-EspTab:Toggle({ Title = "开启透视", Description = "开启/关闭透视功能", Value = false, Callback = function(value) EspEnabled = value end })
-EspTab:Toggle({ Title = "显示方框", Description = "显示玩家方框", Value = false, Callback = function(value) ShowBox = value end })
-EspTab:Toggle({ Title = "显示血量", Description = "显示玩家血量", Value = false, Callback = function(value) ShowHealth = value end })
-EspTab:Toggle({ Title = "显示名字", Description = "显示玩家名字", Value = false, Callback = function(value) ShowName = value end })
-EspTab:Toggle({ Title = "显示距离", Description = "显示与玩家的距离", Value = false, Callback = function(value) ShowDistance = value end })
-EspTab:Toggle({ Title = "显示线条", Description = "显示指向玩家的线条", Value = false, Callback = fun
+-- 监听玩家加入/退出
+for _, p in ipairs(Players:GetPlayers()) do CreateEsp(p) end
+Players.PlayerAdded:Connect(CreateEsp)
+Players.PlayerRemoving:Connect(RemoveEsp)
+
+-- 唯一渲染主循环，防止卡顿
+RunService.RenderStepped:Connect(function()
+    -- 处理碰撞箱
+    if HitboxEnabled then
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+                ApplyHitbox(player)
+            end
+        end
+    end
+
+    -- 处理自瞄
+    if AutoAttack then
+        local target = GetClosestPlayer()
+        if target and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+            local aimPosition = target.Character.HumanoidRootPart.Position + Vector3.new(0, 3, 0)
+            LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(LocalPlayer.Character.HumanoidRootPart.Position, aimPosition)
+        end
+    end
+
+    -- 处理透视
+    if EspEnabled then
+        for player, objs in pairs(EspObjects) do
+            local char = player.Character
+            if char and char:FindFirstChild("HumanoidRootPart") and char:FindFirstChild("Humanoid") and char.Humanoid.Health > 0 then
+                local hrp = char.HumanoidRootPart
+                local pos, onScreen = CurrentCamera:WorldToViewportPoint(hrp.Position)
+                
+                if onScreen then
+                    local topPos = CurrentCamera:WorldToViewportPoint(hrp.Position + Vector3.new(0, 3, 0))
+                    local bottomPos = CurrentCamera:WorldToViewportPoint(hrp.Position - Vector3.new(0, 3, 0))
+                    local height = topPos.Y - bottomPos.Y
+                    local width = height / 2
+                    
+                    if ShowBox then
+                        objs.Box.Size = Vector2.new(width, height)
+                        objs.Box.Position = Vector2.new(pos.X - width / 2, pos.Y - height / 2)
+                        objs.Box.Visible = true
+                    else objs.Box.Visible = false end
+
+                    if ShowName then
+                        objs.Name.Position = Vector2.new(pos.X, pos.Y - height / 2 - 15)
+                        objs.Name.Text = player.Name
+                        objs.Name.Visible = true
+                    else objs.Name.Visible = false end
+
+                    if ShowHealth then
+                        objs.Health.Position = Vector2.new(pos.X, pos.Y + height / 2 + 5)
+                        objs.Health.Text = "HP: " .. math.floor(char.Humanoid.Health)
+                        objs.Health.Color = Color3.fromRGB(255 * (1 - char.Humanoid.Health/char.Humanoid.MaxHealth), 255 * (char.Humanoid.Health/char.Humanoid.MaxHealth), 0)
+                        objs.Health.Visible = true
+                    else objs.Health.Visible = false end
+                else
+                    objs.Box.Visible = false
+                    objs.Name.Visible = false
+                    objs.Health.Visible = false
+                end
+            else
+                objs.Box.Visible = false
+                objs.Name.Visible = false
+                objs.Health.Visible = false
+            end
+        end
+    else
+        -- 如果关闭透视，隐藏所有元素
+        for _, objs in pairs(EspObjects) do
+            objs.Box.Visible = false
+            objs.Name.Visible = false
+            objs.Health.Visible = false
+        end
+    end
+end)
+
+EspTab:Toggle({ Title = "开启透视", Value = false, Callback = function(value) EspEnabled = value end })
+EspTab:Toggle({ Title = "显示方框", Value = true, Callback = function(value) ShowBox = value end })
+EspTab:Toggle({ Title = "显示名字", Value = true, Callback = function(value) ShowName = value end })
+EspTab:Toggle({ Title = "显示血量", Value = true, Callback = function(value) ShowHealth = value end })
